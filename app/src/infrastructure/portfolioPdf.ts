@@ -100,7 +100,7 @@ export async function ensamblarPortafolio(
     if (!d) return
     onProgreso?.(`Diagnóstica: ${d.nombreHoja}…`)
     const f = nuevoFlujo(t)
-    const inicio = numPag()
+    const inicio = numPag() + 1
     f.page.drawText('Examen diagnóstico', { x: M_L, y: f.y - 12, size: 12, font: t.helvB, color: AZUL_TESCI })
     f.y -= 26
     const { dataUrlToBytes } = await import('./imageOptimizer')
@@ -123,7 +123,7 @@ export async function ensamblarPortafolio(
       if (!comp) return
       onProgreso?.(`Portada competencia ${comp.numero}…`)
       const f = nuevoFlujo(t)
-      const inicio = numPag()
+      const inicio = numPag() + 1
       tituloCentrado(f, 'PORTADA DE LA COMPETENCIA', 13, true)
       f.y -= 4
       parrafo(f, `Competencia específica: ${comp.numero}. ${comp.descripcion}`, { size: 10.5 })
@@ -184,59 +184,90 @@ export async function ensamblarPortafolio(
   }
 
   // 3. Índice donde el usuario lo colocó (si lo quitó, no se inserta).
+  // El número de páginas se calcula con la altura real de cada entrada:
+  // un título largo se envuelve en varias líneas y cabe menos por hoja.
   const hayIndice = posIndice >= 0
   const size = 10
-  const porPagina = 34
-  const nIdx = Math.max(1, Math.ceil((lineasIndice.length + 2) / porPagina))
-  // Inserta las páginas del índice en su posición del flujo.
+  const yIdx = CARTA_H - 66 - 58 - 4
+  const yMinIdx = 110
+
+  function paginarIndice(lineas: { texto: string; pagina: number; nivel: number }[]) {
+    const preparadas = lineas.map((ln) => {
+      const numStr = String(ln.pagina)
+      const numW = t.helv.widthOfTextAtSize(numStr, size)
+      const maxW = CARTA_W - M_L - 62 - numW - 14 - (ln.nivel * 18)
+      const txts = wrap(ln.texto, t.helv, size, maxW)
+      const fh = txts.length * (size + 3) + 3
+      return { ...ln, numStr, numW, txts, fh }
+    })
+    const paginas: (typeof preparadas)[] = []
+    let yy = yIdx - 34
+    let pi = 0
+    for (const it of preparadas) {
+      if (yy < yMinIdx) { pi++; yy = yIdx - 10 }
+      if (!paginas[pi]) paginas[pi] = []
+      paginas[pi].push(it)
+      yy -= it.fh + 2
+    }
+    return paginas.length ? paginas : [[]]
+  }
+
+  // Solo lo que quedó después del índice se desplazó +nIdx. El ancho del
+  // número de página influye en el wrap, así que se estabiliza en 2 pasadas.
   const baseInsercion = hayIndice ? pagsAntesIndice : -1
+  let nIdx = 1
+  if (hayIndice) {
+    for (let intento = 0; intento < 4; intento++) {
+      const conDesplaze = lineasIndice.map((ln) => ({ ...ln, pagina: ln.pagina > baseInsercion ? ln.pagina + nIdx : ln.pagina }))
+      const calculado = paginarIndice(conDesplaze).length
+      if (calculado === nIdx) break
+      nIdx = calculado
+    }
+  }
+  // Inserta las páginas del índice en su posición del flujo.
   const idxPages: { page: ReturnType<PDFDocument['getPage']>; y: number }[] = []
   if (hayIndice) {
     for (let k = 0; k < nIdx; k++) {
       const pg = doc.insertPage(baseInsercion + k, [CARTA_W, CARTA_H])
-      idxPages.push({ page: pg, y: CARTA_H - 66 - 58 - 4 })
+      idxPages.push({ page: pg, y: yIdx })
     }
   }
   // Membretes en las páginas del índice.
   for (const { page } of idxPages) {
     dibujarMembretes(t, page)
   }
-  // Solo lo que quedó después del índice se desplazó +nIdx.
   if (hayIndice) {
     for (const e of entradas) if (e.pagina > baseInsercion) e.pagina += nIdx
     for (const ln of lineasIndice) if (ln.pagina > baseInsercion) ln.pagina += nIdx
   }
 
-  // Dibuja el índice y sus enlaces.
+  // Dibuja el índice y sus enlaces desde los buckets ya paginados.
   if (hayIndice) {
-    const pg0 = idxPages[0]
-    pg0.page.drawText('CONTENIDO', { x: M_L, y: pg0.y - 12, size: 14, font: t.helvB })
-    let yy = pg0.y - 34
-    let pi = 0
+    const paginasIndice = paginarIndice(lineasIndice)
     const links: { page: ReturnType<PDFDocument['getPage']>; x0: number; y0: number; x1: number; y1: number; dest: number }[] = []
-    for (const ln of lineasIndice) {
-      if (yy < 110) { pi++; yy = idxPages[pi].y - 10 }
-      const pg = idxPages[pi].page
-      const x0 = M_L + ln.nivel * 18
-      const numStr = String(ln.pagina)
-      const numW = t.helv.widthOfTextAtSize(numStr, size)
-      const maxW = CARTA_W - M_L - 62 - numW - 14 - (ln.nivel * 18)
-      const txts = wrap(ln.texto, t.helv, size, maxW)
-      const fh = txts.length * (size + 3) + 3
-      txts.forEach((ln2, j) => {
-        pg.drawText(ln2, { x: x0, y: yy - size - j * (size + 3), size, font: t.helv })
-      })
-      // Punteado entre título y página.
-      const lastW = t.helv.widthOfTextAtSize(txts[txts.length - 1], size)
-      const dotX0 = x0 + (txts.length > 1 ? 0 : lastW) + 4
-      const dotX1 = CARTA_W - 62 - numW - 4
-      if (dotX1 > dotX0) {
-        const dots = '.'.repeat(Math.max(2, Math.floor((dotX1 - dotX0) / t.helv.widthOfTextAtSize('.', size))))
-        pg.drawText(dots.slice(0, 120), { x: dotX0, y: yy - size - (txts.length - 1) * (size + 3), size, font: t.helv, color: GRIS })
+    for (let pi = 0; pi < paginasIndice.length; pi++) {
+      const pg = idxPages[pi]?.page
+      if (!pg) break
+      if (pi === 0) pg.drawText('CONTENIDO', { x: M_L, y: yIdx - 12, size: 14, font: t.helvB })
+      let yy = pi === 0 ? yIdx - 34 : yIdx - 10
+      for (const it of paginasIndice[pi]) {
+        const x0 = M_L + it.nivel * 18
+        const { numStr, numW, txts, fh } = it
+        txts.forEach((ln2, j) => {
+          pg.drawText(ln2, { x: x0, y: yy - size - j * (size + 3), size, font: t.helv })
+        })
+        // Punteado entre título y página.
+        const lastW = t.helv.widthOfTextAtSize(txts[txts.length - 1], size)
+        const dotX0 = x0 + (txts.length > 1 ? 0 : lastW) + 4
+        const dotX1 = CARTA_W - 62 - numW - 4
+        if (dotX1 > dotX0) {
+          const dots = '.'.repeat(Math.max(2, Math.floor((dotX1 - dotX0) / t.helv.widthOfTextAtSize('.', size))))
+          pg.drawText(dots.slice(0, 120), { x: dotX0, y: yy - size - (txts.length - 1) * (size + 3), size, font: t.helv, color: GRIS })
+        }
+        pg.drawText(numStr, { x: CARTA_W - 62 - numW, y: yy - size - (txts.length - 1) * (size + 3), size, font: t.helv })
+        links.push({ page: pg, x0, y0: yy - fh - 2, x1: CARTA_W - 60, y1: yy + 2, dest: it.pagina - 1 })
+        yy -= fh + 2
       }
-      pg.drawText(numStr, { x: CARTA_W - 62 - numW, y: yy - size - (txts.length - 1) * (size + 3), size, font: t.helv })
-      links.push({ page: pg, x0, y0: yy - fh - 2, x1: CARTA_W - 60, y1: yy + 2, dest: ln.pagina - 1 })
-      yy -= fh + 2
     }
     // Anotaciones de enlace.
     for (const l of links) {

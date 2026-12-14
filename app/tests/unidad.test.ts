@@ -1204,6 +1204,38 @@ describe('orden libre del portafolio (portada fija)', () => {
   })
 })
 
+describe('índice del portafolio con entradas largas', () => {
+  it('crea todas las páginas de índice que requiere el wrap (sin desbordar)', async () => {
+    const { PDFDocument } = await import('pdf-lib')
+    const src = await PDFDocument.create()
+    src.addPage([300, 400])
+    const pdfBase64 = Buffer.from(await src.save()).toString('base64')
+    const { ensamblarPortafolio } = await import('../src/infrastructure/portfolioPdf')
+    const n = 40
+    const evidencias = Array.from({ length: n }, (_, i) => ({
+      ...base, id: `ev${i}`, origen: 'pdf' as const, competenciaNo: '1', pdfBase64, pdfPaginas: 1,
+      bloques: [], indicadoresSeleccionados: [],
+      nombreEvidencia: `Evidencia de aprendizaje número ${i + 1} con un título deliberadamente extenso para forzar varias líneas en el índice del portafolio institucional`,
+    }))
+    const out = await ensamblarPortafolio(
+      {
+        id: 'p1', asignaturaId: 'a1', titulo: 'Portafolio', creadaEn: 1,
+        secciones: [
+          { id: 's1', tipo: 'portada', titulo: 'Portada', grupo: 'portada' },
+          { id: 's2', tipo: 'indice', titulo: 'Índice', grupo: 'indice' },
+          ...evidencias.map((e) => ({ id: `sec-${e.id}`, tipo: 'evidencia', titulo: e.nombreEvidencia, refId: e.id, grupo: 'contenido' })),
+        ],
+      },
+      evidencias, null, [],
+      { asignatura: 'Cálculo', division: 'Div', alumno: 'A 1', docente: 'Doc', grupo: 'G', periodo: 'P' },
+    )
+    const doc = await PDFDocument.load(out)
+    // 40 entradas largas no caben en 2 hojas de índice: la paginación por
+    // número de entradas (ceil(42/34)=2) antes reventaba con idxPages[2].y.
+    expect(doc.getPageCount()).toBeGreaterThan(1 + 2 + n)
+  })
+})
+
 describe('polyfill Promise.withResolvers (pdf.js en Safari < 17.4)', () => {
   it('no pisa una implementación existente', async () => {
     const { asegurarPolyfillsPdf } = await import('../src/infrastructure/pdfCompat')
