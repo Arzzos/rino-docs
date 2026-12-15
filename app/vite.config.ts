@@ -46,4 +46,14 @@ export default defineConfig({
   ],
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['pdfjs-dist'] },
+  build: {
+    rollupOptions: {
+      output: {
+        // El bundle se sirve con caché inmutable; si se sondea durante un
+        // deploy, el edge guarda el fallback HTML de la SPA bajo esa URL.
+        // Versionar el nombre lo hace una URL nueva que el edge nunca vio.
+        entryFileNames: 'assets/[name]-[hash]-v3.js',
+      },
+    },
+  },
 })
