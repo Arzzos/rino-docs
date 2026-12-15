@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // El registro va en index.html (sin caché): fuerza update() en cada
+      // apertura, aunque /sw.js se sirva con max-age del edge.
+      injectRegister: false,
       includeAssets: ['membretes/*.png', 'membretes/*.jpg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Rino Docs — Portafolios TESCI',

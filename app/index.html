@@ -64,5 +64,27 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Actualización de la PWA sin borrar datos: el HTML no se cachea, así
+      // que esto corre en cada apertura. update() revalida /sw.js aunque el
+      // edge lo sirva con max-age; al activarse el SW nuevo se recarga una
+      // vez por sesión para servir el bundle nuevo. IndexedDB y LocalStorage
+      // (datos del estudiante) no se tocan.
+      if ('serviceWorker' in navigator) {
+        var teniaControl = !!navigator.serviceWorker.controller
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          var ultima = Number(sessionStorage.getItem('rino.sw.recarga') || 0)
+          if (teniaControl && Date.now() - ultima > 60000) {
+            sessionStorage.setItem('rino.sw.recarga', String(Date.now()))
+            location.reload()
+          }
+        })
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' })
+            .then(function (reg) { return reg.update() })
+            .catch(function () {})
+        })
+      }
+    </script>
   </body>
 </html>
