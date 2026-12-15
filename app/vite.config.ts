@@ -32,6 +32,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Con registro propio hay que activar el SW nuevo de inmediato:
+        // si no, queda en `waiting` y la página sigue con el HTML anterior.
+        skipWaiting: true,
+        clientsClaim: true,
         // Sin `png`: los iconos se piden con `?v=2` (URL nueva, que el edge no
         // tiene cacheada) y no hacen falta offline. Los membretes y el
         // apple-touch-icon entran por `includeAssets`.
